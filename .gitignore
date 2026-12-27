@@ -1,0 +1,11 @@
+# PlatformIO
+.pio/
+compile_commands.json
+
+# Credentials
+include/secrets.h
+
+# KiCad local state and backups
+*.kicad_prl
+*-backups/
+fp-info-cache

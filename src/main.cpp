@@ -43,10 +43,8 @@ static void connectWifi() {
 static void connectWireGuard() {
     LOG("WG", "Initialising WireGuard tunnel to %s:%u ...", WG_ENDPOINT_HOST, WG_ENDPOINT_PORT);
 
-    IPAddress localIP, localMask, localGW;
+    IPAddress localIP;
     localIP.fromString(WG_LOCAL_IP);
-    localMask.fromString(WG_LOCAL_NETMASK);
-    localGW.fromString(WG_LOCAL_GW);
 
     // WireGuard-ESP32 API
     wg.begin(
