@@ -50,16 +50,26 @@ static void handleLearn() {
         sendError(400, "missing parameter: name");
         return;
     }
+    if (!irIsValidName(name)) {
+        sendError(400, "invalid name: use 1 to 15 letters, digits, '_' or '-'");
+        return;
+    }
 
     LOG_HTTP("POST /ir/learn?name=%s from %s",
              name.c_str(), server.client().remoteIP().toString().c_str());
 
     // irLearn blocks for up to IR_LEARN_TIMEOUT ms — acceptable here
     // because learning is an explicit, infrequent user action.
-    if (irLearn(name)) {
-        sendOk("{\"ok\":true,\"saved\":\"" + name + "\"}");
-    } else {
-        sendError(408, "timeout — no IR signal received");
+    switch (irLearn(name)) {
+        case IrLearnResult::Saved:
+            sendOk("{\"ok\":true,\"saved\":\"" + name + "\"}");
+            break;
+        case IrLearnResult::NoSignal:
+            sendError(408, "timeout — no IR signal received");
+            break;
+        case IrLearnResult::StorageError:
+            sendError(500, "could not save the command to flash");
+            break;
     }
 }
 

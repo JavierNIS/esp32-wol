@@ -2,6 +2,7 @@
 #include "config.h"
 
 #include <Preferences.h>
+#include <nvs.h>
 #include <IRrecv.h>
 #include <IRsend.h>
 #include <IRutils.h>
@@ -12,6 +13,9 @@
 // Each key is the command name; value is the raw uint16_t array
 // serialised as raw bytes.
 static constexpr const char *NVS_NS = "ir_cmds";
+
+// Reserved key holding the comma-separated list of command names.
+static constexpr const char *INDEX_KEY = "__index__";
 
 // IRremoteESP8266 objects — constructed once in irInit().
 static IRrecv *receiver = nullptr;
@@ -33,7 +37,7 @@ void irInit() {
   prefs.begin(NVS_NS, true);   // read-only
                                // List every stored key so the boot log shows what is available.
                                // Preferences has no iterator, so we keep a separate index key.
-  String index = prefs.getString("__index__", "");
+  String index = prefs.getString(INDEX_KEY, "");
   prefs.end();
 
   if (index.isEmpty()) {
@@ -52,21 +56,22 @@ void irInit() {
 
 
 // Internal: add a name to the comma-separated index stored in flash.
-static void indexAdd(Preferences &prefs, const String &name) {
-  String index = prefs.getString("__index__", "");
+// Returns false if the index could not be written.
+static bool indexAdd(Preferences &prefs, const String &name) {
+  String index = prefs.getString(INDEX_KEY, "");
   // Avoid duplicates.
   if (index == name || index.startsWith(name + ",") ||
       index.endsWith("," + name) || index.indexOf("," + name + ",") != -1) {
-    return;
+    return true;
   }
   if (!index.isEmpty()) index += ',';
   index += name;
-  prefs.putString("__index__", index);
+  return prefs.putString(INDEX_KEY, index) == index.length();
 }
 
 // Internal: remove a name from the index.
 static void indexRemove(Preferences &prefs, const String &name) {
-  String index = prefs.getString("__index__", "");
+  String index = prefs.getString(INDEX_KEY, "");
   // Build the index back without the target name.
   String rebuilt;
   int start = 0;
@@ -80,12 +85,23 @@ static void indexRemove(Preferences &prefs, const String &name) {
     }
     start = comma + 1;
   }
-  prefs.putString("__index__", rebuilt);
+  prefs.putString(INDEX_KEY, rebuilt);
 }
 
 
-bool irLearn(const String &name) {
-  if (!receiver) return false;
+bool irIsValidName(const String &name) {
+  if (name.isEmpty() || name.length() >= NVS_KEY_NAME_MAX_SIZE || name == INDEX_KEY) {
+    return false;
+  }
+  for (char c : name) {
+    if (!isalnum((unsigned char)c) && c != '_' && c != '-') return false;
+  }
+  return true;
+}
+
+
+IrLearnResult irLearn(const String &name) {
+  if (!receiver) return IrLearnResult::NoSignal;
 
   LOG_IR("Learning '%s' — point the remote and press the button...", name.c_str());
   receiver->enableIRIn();
@@ -103,7 +119,7 @@ bool irLearn(const String &name) {
       if (count == 0 || raw == nullptr) {
         LOG_IR("Capture produced an empty signal — aborting.");
         delete[] raw;
-        return false;
+        return IrLearnResult::NoSignal;
       }
 
       LOG_IR("Captured %u raw edges (protocol %s).",
@@ -121,20 +137,25 @@ bool irLearn(const String &name) {
 
       Preferences prefs;
       prefs.begin(NVS_NS, false);   // read-write
-      prefs.putBytes(name.c_str(), blob, blobSize);
-      indexAdd(prefs, name);
+      bool saved = prefs.putBytes(name.c_str(), blob, blobSize) == blobSize
+                   && indexAdd(prefs, name);
       prefs.end();
       delete[] blob;
 
+      if (!saved) {
+        LOG_IR("Could not write '%s' to flash.", name.c_str());
+        return IrLearnResult::StorageError;
+      }
+
       LOG_IR("'%s' saved to flash.", name.c_str());
-      return true;
+      return IrLearnResult::Saved;
     }
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 
   receiver->disableIRIn();
   LOG_IR("Timeout waiting for IR signal — '%s' not saved.", name.c_str());
-  return false;
+  return IrLearnResult::NoSignal;
 }
 
 
@@ -174,7 +195,7 @@ bool irSend(const String &name) {
 String irListCommands() {
   Preferences prefs;
   prefs.begin(NVS_NS, true);
-  String index = prefs.getString("__index__", "");
+  String index = prefs.getString(INDEX_KEY, "");
   prefs.end();
 
   String json = "[";
