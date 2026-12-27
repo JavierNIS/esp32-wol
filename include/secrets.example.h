@@ -19,7 +19,7 @@
 #define WOL_BROADCAST_IP "192.168.1.255"   // broadcast address of the LAN
 
 // Ports the ESP32 listens on
-#define TRIGGER_PORT     9000   // UDP: any datagram wakes the computer
+#define TRIGGER_PORT     9000   // UDP: any datagram from the VPN wakes the computer
 #define HTTP_PORT        8080   // TCP: infrared REST API
 
 // Watchdog probe: a VPN peer and a UDP port. Nothing has to answer.

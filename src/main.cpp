@@ -92,8 +92,8 @@ static void sendWakeOnLan() {
 }
 
 //Task: Trigger Listener
-// Listens on TRIGGER_PORT inside the VPN tunnel.
-// Any arriving UDP datagram fires a WoL send.
+// Any UDP datagram that reaches TRIGGER_PORT from the VPN fires a WoL send.
+// The socket is bound to every interface, so the source address is checked.
 static void taskTriggerListener(void *) {
     // Wait until the tunnel is ready
     while (!tunnelReady) vTaskDelay(pdMS_TO_TICKS(200));
@@ -111,11 +111,16 @@ static void taskTriggerListener(void *) {
         if (len > 0) {
             udp.read(buf, sizeof(buf) - 1);
             buf[len < (int)sizeof(buf) ? len : (int)sizeof(buf) - 1] = '\0';
-            LOG("TRIG", "Trigger received from %s:%u — waking computer!",
-                udp.remoteIP().toString().c_str(), udp.remotePort());
-            sendWakeOnLan();
-            // Brief cooldown — no point sending WoL twice within seconds
-            vTaskDelay(pdMS_TO_TICKS(5000));
+            String remoteIP = udp.remoteIP().toString();
+            if (remoteIP.startsWith(VPN_SUBNET)) {
+                LOG("TRIG", "Trigger received from %s:%u — waking computer!",
+                    remoteIP.c_str(), udp.remotePort());
+                sendWakeOnLan();
+                // Brief cooldown — no point sending WoL twice within seconds
+                vTaskDelay(pdMS_TO_TICKS(5000));
+            } else {
+                LOG("TRIG", "Ignored trigger from %s (not on VPN)", remoteIP.c_str());
+            }
         }
         // Yield regularly so other tasks can run and modem sleep can engage
         vTaskDelay(pdMS_TO_TICKS(50));
